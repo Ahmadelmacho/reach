@@ -24,7 +24,7 @@ import time
 from contextlib import contextmanager
 from functools import lru_cache
 from pathlib import Path
-from urllib.parse import parse_qs, quote, urlparse
+from urllib.parse import parse_qs, quote, unquote, urlparse
 
 import requests
 
@@ -86,6 +86,13 @@ HIDDEN_RE = re.compile("[\U000e0000-\U000e007f​⁠-⁤‪-‮⁦-⁩﻿]")
 # Private parts of a logged-in account. reach never opens them, even if a link points there.
 PRIVATE_PATH_RE = re.compile(r"^/(?:(?:messages?|direct|inbox|messaging|chat|i/chat|notifications|settings|"
                              r"prefs|mail|i/bookmarks)(?:/|$)|(?:user/|u/)?[^/]+/saved(?:/|$))", re.I)
+
+
+def _private_path(path: str) -> bool:
+    p = path or "/"
+    while (decoded := unquote(p)) != p:
+        p = decoded
+    return bool(PRIVATE_PATH_RE.search(re.sub(r"/+", "/", p)))
 
 
 class ReachError(Exception):
@@ -227,7 +234,7 @@ def _guard(route, domains: tuple) -> None:
     allowed = u.scheme in ("http", "https") and _public_host(u.hostname or "")
     if allowed and domains and req.is_navigation_request():
         # logged-in tab and its frames never leave their own site, and never open the account's private pages
-        allowed = _on(_host(req.url), *domains) and not PRIVATE_PATH_RE.search(u.path or "/")
+        allowed = _on(_host(req.url), *domains) and not _private_path(u.path)
         # ponytail: subresources (CDNs, images) stay open; they can't read this site's cookies
     route.continue_() if allowed else route.abort()
 
@@ -335,7 +342,7 @@ def blocked(text: str) -> bool:
 
 def browse(url: str, limit: int) -> dict:
     domains = site_domains(safe_url(url))
-    if domains and PRIVATE_PATH_RE.search(urlparse(url).path or "/"):
+    if domains and _private_path(urlparse(url).path):
         raise ReachError("private account pages (messages, notifications, settings, saved) are not readable")
     with browser_page(domains) as page:
         try:

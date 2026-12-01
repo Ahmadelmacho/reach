@@ -196,11 +196,33 @@ for bad in ("https://example.com/v.mp4", "https://youtube.com.evil.com/watch?v=1
         pass
 reach._public_host = lambda _host: True  # no DNS from here on: this file runs offline
 assert reach._yt_url("https://www.youtube.com/watch?v=abc") and reach._yt_url("https://youtu.be/abc")
-for path in ("/messages", "/direct/inbox/", "/message/inbox", "/i/chat", "/settings/account", "/notifications",
+for path in ("/messages", "//messages", "/%6Dessages", "/%256Dessages", "/Messages", "/direct/inbox/",
+             "/message/inbox", "/i/chat", "/settings/account", "/notifications",
              "/someone/saved/", "/user/bob/saved", "/messaging/thread/1"):
-    assert reach.PRIVATE_PATH_RE.search(path), path
+    assert reach._private_path(path), path
+    outcome = []
+    route = type("R", (), {
+        "request": type("Q", (), {"url": "https://x.com" + path, "is_navigation_request": lambda self: True})(),
+        "continue_": lambda self: outcome.append("continue"),
+        "abort": lambda self: outcome.append("abort"),
+    })()
+    reach._guard(route, ("x.com", "twitter.com"))
+    assert outcome == ["abort"], (path, outcome)
+    try:
+        reach.browse("https://x.com" + path, 100)
+        raise AssertionError("allowed private path " + path)
+    except reach.ReachError as e:
+        assert "private account pages" in str(e), (path, e)
 for path in ("/r/python/comments/abc/settings_for_vim/", "/natgeo/", "/search", "/p/abc/"):
-    assert not reach.PRIVATE_PATH_RE.search(path), path
+    assert not reach._private_path(path), path
+    outcome = []
+    route = type("R", (), {
+        "request": type("Q", (), {"url": "https://x.com" + path, "is_navigation_request": lambda self: True})(),
+        "continue_": lambda self: outcome.append("continue"),
+        "abort": lambda self: outcome.append("abort"),
+    })()
+    reach._guard(route, ("x.com", "twitter.com"))
+    assert outcome == ["continue"], (path, outcome)
 assert not reach._global_ip("64:ff9b::7f00:1") and not reach._global_ip("ff02::1") and reach._global_ip("8.8.8.8")
 for bad in ("https://www.reddit.com/r/a/comments/../../prefs", "https://www.reddit.com/r/a/comments/./x"):
     try:
